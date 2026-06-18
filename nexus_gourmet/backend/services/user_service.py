@@ -1,6 +1,5 @@
-from flask import session
-from backend.models.models import db, User
-from backend.models.enums import Role
+from models.models import db, User
+from models.enums import Role
 from werkzeug.security import generate_password_hash, check_password_hash
  
 class UserService:
@@ -11,20 +10,23 @@ class UserService:
         
         if not check_password_hash(usuario.senha, senha):
             return False, "Senha incorreta.", None
-        
         return True, "Login bem-sucedido.", usuario
     
     def logout(self, id):
         usuario = self.get_user_by_id(id)
         if not usuario:
             return False, "Usuário não encontrado."
-        
         return True, "Logout bem-sucedido."
     
     def listar_usuarios(self):
         return User.query.all()
     
     def cadastrar_usuario(self, nome, senha, cargo):
+        if not nome or not nome.strip():
+            return False, "Nome do usuário é obrigatório."
+        
+        if not senha:
+            return False, "Senha do usuário é obrigatória."
         
         novo_id = 1
         while self.get_user_by_id(novo_id) is not None:
@@ -51,27 +53,38 @@ class UserService:
         return True, usuario
  
     def editar_usuario(self, usuario_logado, id, nome=None, cargo=None):
-        if usuario_logado != Role.ADMINISTRADOR:
-            return False, "Acesso negado. Apenas administradores podem editar usuários."
+        if usuario_logado.cargo != Role.ADMINISTRADOR:
+            return False, "Apenas administradores podem editar usuários."
         
         usuario = self.get_user_by_id(id)
+
         if not usuario:
             return False, "Usuário não encontrado."
         
+        if not nome and not cargo:
+            return False, "Nenhum campo fornecido para edição."
+        
         if nome:
+            if not nome or not nome.strip():
+                return False, "Nome do usuário é obrigatório."
             usuario.nome = nome
 
         if cargo:
             try:
-                cargo = Role(cargo)
+                cargo_role = Role(cargo)
             except ValueError:
                 return False, f"Cargo inválido: {cargo}."
-            usuario.cargo = cargo
+            usuario.cargo = cargo_role
+            
         db.session.commit()
         return True, "Usuário editado com sucesso."    
         
-    def deletar_usuario(self, id):
+    def deletar_usuario(self, usuario_logado, id):
+        if usuario_logado.cargo != Role.ADMINISTRADOR:
+            return False, "Apenas administradores podem excluir usuários."
+        
         usuario = self.get_user_by_id(id)
+
         if not usuario:
             return False, "Usuário não encontrado."
         db.session.delete(usuario)
@@ -82,35 +95,13 @@ class UserService:
         usuario = self.get_user_by_id(id)
         if not usuario:
             return False, "Usuário não encontrado."
+        
         if not check_password_hash(usuario.senha, senha):
             return False, "Senha atual incorreta."
+        
         usuario.senha = generate_password_hash(nova_senha)
         db.session.commit()
         return True, "Senha alterada com sucesso."
     
-    def mudar_cargo(self, id, cargo):
-        usuario = self.get_user_by_id(id)
-        if not usuario:
-            return False, "Usuário não encontrado."
-        try:
-            cargo = Role(cargo)
-        except ValueError:
-            return False, f"Cargo inválido: {cargo}."
-        usuario.cargo = cargo
-        db.session.commit()
-        return True, "Cargo alterado com sucesso."
-    
-    def transferir_posse(self, id_atual, id_novo):
-        usuario_atual = self.get_user_by_id(id_atual)
-        usuario_novo = self.get_user_by_id(id_novo)
-        if not usuario_atual or not usuario_novo:
-            return False, "Usuário não encontrado."
-        if usuario_atual.cargo != Role.ADMINISTRADOR:
-            return False, "Apenas administradores podem transferir posse."
-        usuario_atual.cargo = Role.USUARIO
-        usuario_novo.cargo = Role.ADMINISTRADOR
-        db.session.commit()
-        return True, "Posse transferida com sucesso."
-    
     def get_user_by_id(self, id):
-        return User.query.get(id)
+        return db.session.get(User, id)
